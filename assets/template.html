@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Drill</title>
+<script src="../_assets/mermaid.min.js"></script>
+<style>
+  :root {
+    --bg: #fbfaf9; --panel: #ffffff; --ink: #1a1917; --muted: #6b6862;
+    --line: #e4e1dc; --accent: #9a3412; --wrong: #b91c1c; --right: #15803d;
+    --wrong-bg: #fef2f2; --right-bg: #f0fdf4;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #16151a; --panel: #1e1d23; --ink: #e8e6e3; --muted: #9a958d;
+      --line: #33313a; --accent: #fb923c; --wrong: #f87171; --right: #4ade80;
+      --wrong-bg: #2a1a1a; --right-bg: #152a1c;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.6 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  .wrap { max-width: 820px; margin: 0 auto; padding: 3rem 1.25rem 6rem; }
+  header { border-bottom: 1px solid var(--line); padding-bottom: 1.5rem; margin-bottom: 2.5rem; }
+  h1 { font-size: 1.9rem; margin: 0 0 .35rem; letter-spacing: -0.02em; }
+  .meta { color: var(--muted); font-size: .875rem; font-family: var(--mono); }
+  .badge {
+    display: inline-block; padding: .1rem .5rem; border-radius: 999px;
+    border: 1px solid var(--line); font-size: .75rem; margin-left: .5rem;
+  }
+  h2 {
+    font-size: .8rem; text-transform: uppercase; letter-spacing: .1em;
+    color: var(--muted); margin: 3rem 0 1rem; font-weight: 600;
+  }
+  .card {
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 10px; padding: 1.25rem 1.4rem; margin-bottom: 1rem;
+  }
+  .beat { border-left: 3px solid var(--line); padding-left: 1rem; margin-bottom: 1.75rem; }
+  .beat .label {
+    font-family: var(--mono); font-size: .7rem; text-transform: uppercase;
+    letter-spacing: .08em; color: var(--muted); display: block; margin-bottom: .15rem;
+  }
+  .beat p { margin: 0 0 .9rem; }
+  .beat .committed { color: var(--wrong); }
+  .beat .correction { color: var(--right); }
+  .card h3 { margin: 0 0 .75rem; font-size: 1.05rem; }
+  .card .row { margin-bottom: .8rem; }
+  .card .row:last-child { margin-bottom: 0; }
+  .card .label {
+    font-family: var(--mono); font-size: .7rem; text-transform: uppercase;
+    letter-spacing: .08em; color: var(--muted); display: block;
+  }
+  code {
+    font-family: var(--mono); font-size: .87em; background: var(--bg);
+    border: 1px solid var(--line); border-radius: 4px; padding: .05em .35em;
+  }
+  .diagram { overflow-x: auto; margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+  .diagram svg { max-width: 100%; height: auto; }
+  .q { margin-bottom: .9rem; font-weight: 600; }
+  .opt {
+    display: block; width: 100%; text-align: left; cursor: pointer;
+    background: var(--bg); color: var(--ink); border: 1px solid var(--line);
+    border-radius: 7px; padding: .7rem .9rem; margin-bottom: .5rem;
+    font: inherit; transition: border-color .12s;
+  }
+  .opt:hover:not(:disabled) { border-color: var(--accent); }
+  .opt:disabled { cursor: default; }
+  .opt.chosen-right { border-color: var(--right); background: var(--right-bg); }
+  .opt.chosen-wrong { border-color: var(--wrong); background: var(--wrong-bg); }
+  .opt.reveal-right { border-color: var(--right); }
+  .why { display: block; margin-top: .45rem; font-size: .875rem; color: var(--muted); }
+  .from-session {
+    font-family: var(--mono); font-size: .68rem; text-transform: uppercase;
+    letter-spacing: .08em; color: var(--accent); display: block; margin-bottom: .3rem;
+  }
+  .score { font-family: var(--mono); color: var(--muted); margin-top: 1.5rem; }
+  button.reset {
+    font: inherit; font-size: .85rem; background: none; color: var(--accent);
+    border: 1px solid var(--line); border-radius: 7px;
+    padding: .4rem .8rem; cursor: pointer; margin-top: .75rem;
+  }
+  .empty { color: var(--muted); font-style: italic; }
+  #reload-toggle {
+    position: fixed; bottom: 1rem; right: 1rem; font: inherit; font-size: .78rem;
+    background: var(--panel); color: var(--muted); border: 1px solid var(--line);
+    border-radius: 999px; padding: .35rem .8rem; cursor: pointer;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1 id="topic"></h1>
+    <div class="meta"><span id="date"></span><span class="badge" id="status"></span></div>
+  </header>
+  <section><h2>Your session</h2><div id="timeline"></div></section>
+  <section><h2>Concepts</h2><div id="concepts"></div></section>
+  <section><h2>Quiz</h2><div id="quiz"></div>
+    <div class="score" id="score"></div>
+    <button class="reset" id="reset">Retake cold</button>
+  </section>
+</div>
+
+<script id="session-data" type="application/json">
+{
+  "sessionId": "SESSION_ID",
+  "topic": "TOPIC",
+  "date": "DATE",
+  "status": "live",
+  "timeline": [],
+  "concepts": [],
+  "quiz": []
+}
+</script>
+
+<script>
+const DATA = JSON.parse(document.getElementById("session-data").textContent);
+
+// Minimal inline formatting: `code` spans only. Everything else is escaped.
+const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+const fmt = (s) => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>");
+
+document.title = DATA.topic + " — Drill";
+document.getElementById("topic").textContent = DATA.topic;
+document.getElementById("date").textContent = DATA.date;
+document.getElementById("status").textContent = DATA.status;
+
+// --- timeline ---
+const tl = document.getElementById("timeline");
+if (!DATA.timeline.length) {
+  tl.innerHTML = '<p class="empty">Nothing yet — this fills in as you commit to answers.</p>';
+}
+for (const t of DATA.timeline) {
+  const el = document.createElement("div");
+  el.className = "beat";
+  el.innerHTML =
+    '<span class="label">Scenario</span><p>' + fmt(t.scenario) + "</p>" +
+    '<span class="label">You said</span><p class="committed">' + fmt(t.committed) + "</p>" +
+    '<span class="label">What broke</span><p>' + fmt(t.broke) + "</p>" +
+    '<span class="label">Correction</span><p class="correction">' + fmt(t.correction) + "</p>";
+  tl.appendChild(el);
+}
+
+// --- concepts ---
+const ce = document.getElementById("concepts");
+if (!DATA.concepts.length) {
+  ce.innerHTML = '<p class="empty">Nothing yet.</p>';
+}
+DATA.concepts.forEach((c, i) => {
+  const el = document.createElement("div");
+  el.className = "card";
+  let html =
+    "<h3>" + fmt(c.title) + "</h3>" +
+    '<div class="row"><span class="label">Mechanism</span>' + fmt(c.mechanism) + "</div>" +
+    '<div class="row"><span class="label">Why the intuitive answer fails</span>' + fmt(c.whyIntuitionFails) + "</div>" +
+    '<div class="row"><span class="label">Boundary</span>' + fmt(c.boundary) + "</div>";
+  if (c.diagram) {
+    html += '<div class="diagram"><pre class="mermaid" id="d' + i + '">' + esc(c.diagram) + "</pre></div>";
+  }
+  el.innerHTML = html;
+  ce.appendChild(el);
+});
+
+// --- quiz ---
+const key = (i) => "drill:" + DATA.sessionId + ":" + i;
+const qe = document.getElementById("quiz");
+
+function paint(qi, chosen) {
+  const q = DATA.quiz[qi];
+  const box = document.getElementById("q" + qi);
+  box.querySelectorAll("button.opt").forEach((btn, oi) => {
+    const o = q.options[oi];
+    btn.disabled = true;
+    btn.classList.remove("chosen-right", "chosen-wrong", "reveal-right");
+    if (oi === chosen) btn.classList.add(o.correct ? "chosen-right" : "chosen-wrong");
+    else if (o.correct) btn.classList.add("reveal-right");
+    if (oi === chosen || o.correct) {
+      if (!btn.querySelector(".why")) {
+        const w = document.createElement("span");
+        w.className = "why";
+        w.innerHTML = fmt(o.why);
+        btn.appendChild(w);
+      }
+    }
+  });
+}
+
+function score() {
+  let answered = 0, right = 0;
+  DATA.quiz.forEach((q, i) => {
+    const v = localStorage.getItem(key(i));
+    if (v === null) return;
+    answered++;
+    if (q.options[Number(v)] && q.options[Number(v)].correct) right++;
+  });
+  document.getElementById("score").textContent =
+    DATA.quiz.length ? right + " / " + answered + " correct (" + DATA.quiz.length + " questions)" : "";
+}
+
+if (!DATA.quiz.length) {
+  qe.innerHTML = '<p class="empty">The quiz is written at close-out.</p>';
+}
+DATA.quiz.forEach((q, qi) => {
+  const box = document.createElement("div");
+  box.className = "card";
+  box.id = "q" + qi;
+  box.innerHTML =
+    (q.fromYourSession ? '<span class="from-session">From your session</span>' : "") +
+    '<div class="q">' + fmt(q.q) + "</div>";
+  q.options.forEach((o, oi) => {
+    const btn = document.createElement("button");
+    btn.className = "opt";
+    btn.type = "button";
+    btn.innerHTML = "<span>" + fmt(o.text) + "</span>";
+    btn.addEventListener("click", () => {
+      localStorage.setItem(key(qi), String(oi));
+      paint(qi, oi);
+      score();
+    });
+    box.appendChild(btn);
+  });
+  qe.appendChild(box);
+  const saved = localStorage.getItem(key(qi));
+  if (saved !== null) paint(qi, Number(saved));
+});
+score();
+
+document.getElementById("reset").addEventListener("click", () => {
+  DATA.quiz.forEach((_, i) => localStorage.removeItem(key(i)));
+  location.reload();
+});
+
+// --- diagrams ---
+if (window.mermaid) {
+  mermaid.initialize({
+    startOnLoad: true,
+    securityLevel: "strict",
+    theme: matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "default",
+  });
+}
+</script>
+
+<script>
+// DRILL_RELOAD — stripped at close-out. Quiz answers survive in localStorage.
+(function () {
+  const OFF = "drill:reload-off";
+  const btn = document.createElement("button");
+  btn.id = "reload-toggle";
+  document.body.appendChild(btn);
+  let timer = null;
+  function render() {
+    const off = localStorage.getItem(OFF) === "1";
+    btn.textContent = off ? "auto-refresh off" : "auto-refresh on";
+    clearTimeout(timer);
+    if (!off) timer = setTimeout(() => location.reload(), 10000);
+  }
+  btn.addEventListener("click", () => {
+    localStorage.setItem(OFF, localStorage.getItem(OFF) === "1" ? "0" : "1");
+    render();
+  });
+  render();
+})();
+</script>
+</body>
+</html>
