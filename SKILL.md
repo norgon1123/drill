@@ -77,8 +77,8 @@ Short version:
 2. **Ground as SME** — research anything version- or tool-specific. Build a
    private spine of 3–6 concepts. Do not show the spine; naming it up front
    pre-empts the discovery.
-3. **Scaffold** — `scripts/new-session.sh "<topic>"` creates the session
-   directory and seeds the page.
+3. **Scaffold** — `~/.claude/skills/drill/scripts/new-session.sh
+   "<topic>"` creates the session directory and seeds the page.
 4. **Cold open** — if `$DRILL_ROOT/_weaknesses.md` has stale entries, cold-call
    2–3 before new material.
 5. **Drill** the loop, concept by concept.
