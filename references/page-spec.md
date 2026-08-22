@@ -10,6 +10,10 @@ page, never touch the CSS or the renderer. Replace the JSON block wholesale each
 time — it is small, and a full replacement cannot corrupt the surrounding file
 the way a partial edit can.
 
+The one exception is close-out: the trailing `<script>` block carrying the
+`DRILL_RELOAD` marker is deleted entirely once, at that point. See
+`references/protocol.md`'s close-out section for the procedure.
+
 After every write, run the checker. It is fast and it catches the mistakes that
 silently produce a broken page:
 
@@ -34,7 +38,8 @@ node ~/.claude/skills/drill/scripts/check-page.mjs "<path>"
   ],
   "quiz": [
     { "q": "...", "fromYourSession": true,
-      "options": [ { "text": "...", "correct": true, "why": "..." } ] }
+      "options": [ { "text": "...", "correct": true, "why": "..." },
+                   { "text": "...", "correct": false, "why": "..." } ] }
   ]
 }
 ```
@@ -97,9 +102,13 @@ readable and starts being decoration. Label edges with what actually flows
 
 Prefer no diagram to a diagram that just re-lists the bullet points.
 
+To omit a diagram, omit the `diagram` key entirely. Never set it to an empty
+string — `"diagram": ""` passes the renderer but fails the checker.
+
 ## quiz — written at close-out
 
-6–10 questions. The checker enforces the count on `final` pages.
+6–10 questions is the guidance; the checker enforces a minimum of 6 on `final`
+pages.
 
 **Every distractor must be a real misconception**, and each `why` explains the
 *thinking* that leads there — not just "this is wrong". A distractor nobody
@@ -108,6 +117,8 @@ would pick teaches nothing and makes the quiz score meaningless.
 - At least one question carries `fromYourSession: true` and is built from a
   misconception the user actually held today. Aim for one per concept they
   missed.
+- At least two options per question — the checker rejects a question with
+  only one.
 - Exactly one option per question has `correct: true`.
 - Every option needs a `why`, **including the correct one** — the correct
   option's `why` states the mechanism.
