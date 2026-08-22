@@ -167,6 +167,26 @@ DATA.concepts.forEach((c, i) => {
 });
 
 // --- quiz ---
+// localStorage throws outright on file:// origins with site data blocked
+// (Firefox private windows, "block all cookies", some managed profiles). An
+// uncaught throw here would abort the rest of this script, including mermaid,
+// so every access degrades to an in-memory map instead.
+const memStore = new Map();
+const store = {
+  get(k) {
+    try { return localStorage.getItem(k); }
+    catch (e) { return memStore.has(k) ? memStore.get(k) : null; }
+  },
+  set(k, v) {
+    try { localStorage.setItem(k, v); }
+    catch (e) { memStore.set(k, v); }
+  },
+  remove(k) {
+    try { localStorage.removeItem(k); }
+    catch (e) { memStore.delete(k); }
+  },
+};
+
 const key = (i) => "drill:" + DATA.sessionId + ":" + i;
 const qe = document.getElementById("quiz");
 
@@ -193,7 +213,7 @@ function paint(qi, chosen) {
 function score() {
   let answered = 0, right = 0;
   DATA.quiz.forEach((q, i) => {
-    const v = localStorage.getItem(key(i));
+    const v = store.get(key(i));
     if (v === null) return;
     answered++;
     if (q.options[Number(v)] && q.options[Number(v)].correct) right++;
@@ -218,20 +238,20 @@ DATA.quiz.forEach((q, qi) => {
     btn.type = "button";
     btn.innerHTML = "<span>" + fmt(o.text) + "</span>";
     btn.addEventListener("click", () => {
-      localStorage.setItem(key(qi), String(oi));
+      store.set(key(qi), String(oi));
       paint(qi, oi);
       score();
     });
     box.appendChild(btn);
   });
   qe.appendChild(box);
-  const saved = localStorage.getItem(key(qi));
+  const saved = store.get(key(qi));
   if (saved !== null) paint(qi, Number(saved));
 });
 score();
 
 document.getElementById("reset").addEventListener("click", () => {
-  DATA.quiz.forEach((_, i) => localStorage.removeItem(key(i)));
+  DATA.quiz.forEach((_, i) => store.remove(key(i)));
   location.reload();
 });
 
@@ -253,14 +273,23 @@ if (window.mermaid) {
   btn.id = "reload-toggle";
   document.body.appendChild(btn);
   let timer = null;
+  // Same storage caveat as the quiz: never let a blocked localStorage throw out
+  // of here, or the auto-refresh dies with it.
+  let memOff = null;
+  const getOff = () => {
+    try { return localStorage.getItem(OFF); } catch (e) { return memOff; }
+  };
+  const setOff = (v) => {
+    try { localStorage.setItem(OFF, v); } catch (e) { memOff = v; }
+  };
   function render() {
-    const off = localStorage.getItem(OFF) === "1";
+    const off = getOff() === "1";
     btn.textContent = off ? "auto-refresh off" : "auto-refresh on";
     clearTimeout(timer);
     if (!off) timer = setTimeout(() => location.reload(), 10000);
   }
   btn.addEventListener("click", () => {
-    localStorage.setItem(OFF, localStorage.getItem(OFF) === "1" ? "0" : "1");
+    setOff(getOff() === "1" ? "0" : "1");
     render();
   });
   render();
