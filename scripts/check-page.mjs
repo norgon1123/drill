@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Validates a generated session.html against the drill page contract.
 // Usage: node check-page.mjs <path-to-session.html>
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 
 const path = process.argv[2];
 if (!path) {
@@ -16,14 +17,22 @@ const check = (cond, m) => (cond ? ok(m) : fail(m));
 
 const html = readFileSync(path, "utf8");
 
+// The shell is the page minus the session content. Session content is written
+// by the agent and is about whatever the user is being drilled on, so it must
+// never be scanned by the assertions that describe the page's own machinery --
+// a timeline entry about the Fetch API is not a fetch() call.
+const SESSION_BLOCK =
+  /<script id="session-data" type="application\/json">[\s\S]*?<\/script>/;
+const shell = html.replace(SESSION_BLOCK, "");
+
 // --- shell assertions -------------------------------------------------
 check(
-  html.includes('<script src="../_assets/mermaid.min.js"></script>'),
+  shell.includes('<script src="../_assets/mermaid.min.js"></script>'),
   "loads vendored mermaid by relative path"
 );
-check(!/\bfetch\s*\(/.test(html), "page makes no fetch() calls (blocked on file://)");
+check(!/\bfetch\s*\(/.test(shell), "page makes no fetch() calls (blocked on file://)");
 check(
-  html.includes("prefers-color-scheme"),
+  shell.includes("prefers-color-scheme"),
   "page defines a dark-mode palette"
 );
 
@@ -37,6 +46,18 @@ if (!m) {
   process.exit(1);
 }
 ok("has a session-data block");
+
+// A literal </script> inside the JSON closes the block early: the browser dumps
+// the remainder as body text and the parse below fails with a message that says
+// nothing about the real cause. Catch it here and name the fix.
+const openTag = '<script id="session-data" type="application/json">';
+const afterOpen = html.slice(html.indexOf(openTag) + openTag.length);
+const nextOpen = afterOpen.search(/<script\b/i);
+const region = nextOpen === -1 ? afterOpen : afterOpen.slice(0, nextOpen);
+check(
+  (region.match(/<\/script>/gi) || []).length <= 1,
+  'no literal "</script>" inside session-data — inside JSON strings write "<\\/script>"'
+);
 
 let data;
 try {
@@ -60,7 +81,7 @@ check(Array.isArray(data.concepts), "concepts is an array");
 check(Array.isArray(data.quiz), "quiz is an array");
 
 // --- reload timer is status-dependent ---------------------------------
-const hasReload = html.includes("DRILL_RELOAD");
+const hasReload = shell.includes("DRILL_RELOAD");
 if (data.status === "live") {
   check(hasReload, "live page carries the reload timer");
 } else {
@@ -119,6 +140,20 @@ const MERMAID_TYPES = [
     );
   });
 });
+
+// --- the vendored mermaid sibling must actually be there --------------
+// The <script src> tag above only proves the page asks for the file. A session
+// directory copied away from its drill root still passes every other assertion
+// while rendering every diagram as raw source.
+if (data.sessionId === "SESSION_ID") {
+  ok("unseeded template: no drill root to check for ../_assets/mermaid.min.js");
+} else {
+  const mermaidPath = resolve(dirname(resolve(path)), "../_assets/mermaid.min.js");
+  check(
+    existsSync(mermaidPath),
+    `vendored mermaid exists on disk at ${mermaidPath} (copy the session directory together with its _assets sibling)`
+  );
+}
 
 if (data.status === "final") {
   check((data.quiz ?? []).length >= 6, `final page has at least 6 quiz questions (got ${(data.quiz ?? []).length})`);
