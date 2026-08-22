@@ -37,14 +37,31 @@ counter-intuitive to someone who has read about the topic but not run it.
 ~/.claude/skills/drill/scripts/new-session.sh "<topic>"
 ```
 
-Capture the printed path — that is the page you update all session. Tell the
-user where it is and that it live-reloads, once, at the start:
+It prints two things, and you need both:
+
+- **stdout** — the path to `session.html`. That is the page you update all
+  session.
+- **stderr** — a `DRILL_ROOT=<path>` line. That path is the **drill root**: the
+  directory holding every session directory, the shared `_assets/`, and
+  `_weaknesses.md`. Wherever this file writes `<drill-root>`, substitute it.
+
+The drill root defaults to
+`/Users/neilorgon/Sync/Obsidian Vault/Interview Prep/Drills`
+and falls back to `$PWD/Drills` when that vault is not mounted, so read the
+printed line rather than assuming which one you got.
+
+Re-running the scaffolder for a topic already drilled today is safe and is the
+right move after a crash: a session still `live` returns that same page, and a
+session already `final` gets the next numbered directory — `<date>-<slug>-2`,
+then `-3` — so a finished page is never reopened or overwritten.
+
+Tell the user where the page is and that it live-reloads, once, at the start:
 
 > "Page is at `<path>` — open it now, it refreshes itself as we go."
 
 ## 4. Cold open
 
-Read `$DRILL_ROOT/_weaknesses.md` if it exists. Pick 2–3 unchecked entries
+Read `<drill-root>/_weaknesses.md` if it exists. Pick 2–3 unchecked entries
 whose date is oldest — staleness is the selection criterion, not topic match.
 Cold-call them before any new material:
 
@@ -70,11 +87,25 @@ says. "It gets slow" teaches nothing; "day 3, 2am, autovacuum never catches up,
 the index bloats, p99 crosses your SLO while the dashboard still shows green"
 teaches the mechanism.
 
-**Handling a stall.** Drop a rung. If the user stalls twice on the same rung,
-you are on the wrong rung — drop again rather than repeating yourself.
+**Handling a stall.** Move up one rung, to more help. If the user stalls twice
+on the same rung, you are on the wrong rung — move up again rather than
+repeating yourself.
 
-**Handling `next`.** Move to the next spine concept, even mid-beat. Log whatever
-was reached to the timeline.
+**Handling `next`.** Move to the next spine concept, even mid-beat. What you log
+depends on whether the user had committed:
+
+- **They committed** — log the beat, honestly. `scenario` and `committed` are
+  real. Fill `broke` and `correction` in one line each, prefixed
+  `Not walked — `, saying what *would* have happened. Never state an
+  unwalked failure as though you walked it, and never leave either field empty:
+  the checker rejects an empty `broke` or `correction`, so an empty field
+  deadlocks the beat you were trying to preserve.
+- **They had not committed** — log nothing. There is no answer of theirs to
+  record, and inventing one contaminates the only personalized part of the page.
+
+**Handling `just tell me`.** Go straight to rung 5 for the scenario in play, and
+only that one. If they had committed, log the beat as a normal entry — you did
+walk the failure. If they had not, log nothing and move on.
 
 ## 6. Update the page
 
@@ -82,7 +113,8 @@ At the **end of each concept beat** — not every message, and not mid-beat.
 
 Rewrite only the `<script id="session-data" type="application/json">` block in
 `session.html`. Leave the rest of the file untouched. See
-`references/page-spec.md` for the schema and the authoring rules.
+`~/.claude/skills/drill/references/page-spec.md` for the schema and the
+authoring rules.
 
 After each write:
 
@@ -95,30 +127,54 @@ failing state across a beat.
 
 ## 6b. Resuming an interrupted session
 
-A session can be cut short by a context reset or a closed terminal. The session
-directory is the recovery point — everything needed to resume is on disk.
+A session can be cut short by a context reset, a closed terminal, or a `done`
+that arrived too early to finalize (§7 parks those). The session directory is
+the recovery point — everything needed to resume is on disk.
 
 When the user asks to pick up a drill, or names a topic that already has a
 directory for today:
 
-1. Find it: `ls "$DRILL_ROOT" | grep -i <slug>`.
-2. Read `session.html`'s `session-data` block. The `timeline` tells you which
-   beats completed and, critically, **what the user already got wrong** — do not
-   re-drill a concept they already broke through.
-3. Read `notes.md` if it exists (it only will if the session was closed out
-   before — in that case the user is re-drilling, so write a *new* session
-   directory rather than reopening the old one).
+1. Find it: `ls "<drill-root>" | grep -i <slug>`. If several match today's date,
+   take the highest-numbered one — that is the most recent.
+2. Read `session.html`'s `session-data` block and branch on `status`:
+   - `"live"` — resume this page in place. A parked session is `live`, and it
+     may already have a `notes.md`; that is expected, and you overwrite that
+     file at close-out.
+   - `"final"` — the session is finished. Run the scaffolder again; it hands you
+     a fresh numbered directory to drill into. Never reopen a final page.
+3. Resuming, read the `timeline`: it tells you which beats completed and,
+   critically, **what the user already got wrong** — do not re-drill a concept
+   they already broke through.
 4. Rebuild the spine from `concepts`, and continue at the next concept.
 5. Say what you're resuming from in one line, then go straight to the next
    scenario. Do not recap the session — the page is the recap.
 
-If `status` is already `"final"`, the session is finished. Start a fresh one.
-
 ## 7. Close-out
 
-On `done`:
+On `done`, first count the **completed beats**: timeline entries where the user
+committed and you delivered the correction. Entries carrying the
+`Not walked — ` prefix from §5 do not count.
 
-1. **Write the quiz.** 6–10 questions, authored per `references/page-spec.md`.
+### Fewer than 2 completed beats — park it, do not finalize
+
+There is not enough material for an honest quiz, and a `final` page owes the
+user 6 questions and at least one drawn from a real miss. Inventing those is
+worse than not finalizing. So:
+
+1. Leave `status` as `"live"` and leave the reload block in place.
+2. Write `notes.md` (format below) with whatever did land.
+3. Run the checker. The `live` assertions apply and must pass.
+4. Append any misses to `<drill-root>/_weaknesses.md` (format below).
+5. Tell the user in one line that the session is parked rather than finished,
+   and that naming the topic again picks it up where it stopped. §6b resumes it.
+
+Never pad the quiz or set `fromYourSession` on a question you did not draw from
+a real miss just to satisfy the checker. Parking is the way out.
+
+### Two or more completed beats — finalize
+
+1. **Write the quiz.** 6–10 questions, authored per
+   `~/.claude/skills/drill/references/page-spec.md`.
    At least one must carry `fromYourSession: true` and be built from a
    misconception the user actually held today.
 2. **Flip `status` to `"final"`.**
@@ -128,7 +184,7 @@ On `done`:
 4. **Run the checker.** It applies the `final`-only assertions (≥6 questions,
    at least one `fromYourSession`). It must pass.
 5. **Write `notes.md`** in the session directory (format below).
-6. **Append to `_weaknesses.md`** (format below).
+6. **Append to `<drill-root>/_weaknesses.md`** (format below).
 7. Tell the user the page is final and where it is. Do not summarize the
    session in chat — the page is the summary.
 
@@ -160,7 +216,7 @@ tags:
 
 ### `_weaknesses.md` format
 
-Lives at `$DRILL_ROOT/_weaknesses.md`. Append-only; never rewrite history.
+Lives at `<drill-root>/_weaknesses.md`. Append-only; never rewrite history.
 Create it with the `# Weakness ledger` heading if absent.
 
 ```markdown

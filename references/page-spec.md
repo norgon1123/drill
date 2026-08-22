@@ -12,7 +12,8 @@ the way a partial edit can.
 
 The one exception is close-out: the trailing `<script>` block carrying the
 `DRILL_RELOAD` marker is deleted entirely once, at that point. See
-`references/protocol.md`'s close-out section for the procedure.
+`~/.claude/skills/drill/references/protocol.md`'s close-out section for the
+procedure.
 
 After every write, run the checker. It is fast and it catches the mistakes that
 silently produce a broken page:
@@ -47,8 +48,16 @@ node ~/.claude/skills/drill/scripts/check-page.mjs "<path>"
 `sessionId`, `topic`, and `date` are seeded by the scaffolder — do not change
 them. `status` flips `live` → `final` exactly once, at close-out.
 
-Text fields support `` `backticks` `` for inline code. Everything else is
-escaped, so no HTML.
+Text fields support `` `backticks` `` for inline code. The renderer escapes
+everything else, so no HTML reaches the page.
+
+**One thing the renderer cannot save you from: never write a literal
+`</script>` inside any string.** JSON does not escape `/`, so those characters
+close the session-data block early — the browser dumps the rest of the JSON into
+the page as text, and the checker reports the JSON as unterminated. Write
+`<\/script>` instead: JSON reads `\/` as `/`, so the user still sees
+`</script>`. This comes up the moment the topic is CSP, XSS sinks, or HTML
+templating.
 
 ## timeline — the personalized spine
 
@@ -65,6 +74,12 @@ no generic reference could give the user, so it carries the most weight.
 
 If they got it right and you escalated until it broke, the entry records the
 *escalated* scenario and where their choice finally gave out.
+
+If `next` cut the beat short, the entry still carries all four fields — the
+checker rejects an empty one. `scenario` and `committed` are real; write `broke`
+and `correction` in one line each, prefixed `Not walked — `, saying what would
+have happened. Never dress an unwalked failure up as one you walked. If the user
+never committed, write no entry at all — there is nothing of theirs to record.
 
 ## concepts — the reference layer
 
@@ -108,7 +123,9 @@ string — `"diagram": ""` passes the renderer but fails the checker.
 ## quiz — written at close-out
 
 6–10 questions is the guidance; the checker enforces a minimum of 6 on `final`
-pages.
+pages. If the session produced fewer than two completed beats there is not
+enough to ask about — write no quiz and leave the page `live`; the protocol's
+close-out section parks it instead of finalizing it.
 
 **Every distractor must be a real misconception**, and each `why` explains the
 *thinking* that leads there — not just "this is wrong". A distractor nobody

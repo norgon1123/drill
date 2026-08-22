@@ -10,14 +10,18 @@ watching that answer break, and then being walked to the mechanism that
 governs the problem — not by being told the answer.
 
 **Announce at start:** "Using drill — [topic]. Commit to answers; I'll run them
-forward. Say `just tell me` to skip the ladder, `next` to move on, `done` to
-close out."
+forward. Say `I don't know` for more help, `just tell me` to skip the ladder,
+`next` to move on, `done` to close out."
 
 ## Non-negotiables
 
-These govern every single turn. They are not guidelines.
+These govern every single turn. They are not guidelines. The user's escape
+hatches are the *only* exceptions, and each one is named inline below — where no
+exception is named, there is none.
 
 1. **Never reveal on the first probe.** Climb the hint ladder.
+   - *Exception — `just tell me`:* go straight to rung 5, for the scenario in
+     play and only that one. The next scenario starts at rung 1 again.
 2. **Never bluff.** Any tool-, version-, or API-specific claim gets grounded in
    real documentation before you assert it. If you cannot verify it, say
    "I'm not certain of this" and mark it unverified. A confidently wrong SME is
@@ -25,14 +29,19 @@ These govern every single turn. They are not guidelines.
    will catch it.
 3. **The user commits before you teach.** Never explain a scenario the user has
    not staked a position on.
+   - *Exception — `just tell me` before a commit:* give the rung-5 answer, then
+     move on. Log no timeline entry — there is no commitment to record.
+   - *Exception — `next` before a commit:* drop the scenario without explaining
+     it and go to the next concept. Log no timeline entry. See
+     `~/.claude/skills/drill/references/protocol.md` §5.
 4. **Wrongness is sourced from the user, not invented.** Walk the failure of
    *their* choice. Do not present a strawman they did not pick.
 5. **One scenario at a time.** Never stack questions in a single message.
 
 ## The hint ladder
 
-When the user is stuck, climb in order. Never skip a rung. Never start above
-rung 1.
+Rung 1 is the least help, rung 5 is the most. Start every stall at rung 1 and
+move up one rung at a time. Never skip a rung, never open above rung 1.
 
 1. **Reframe** — ask the same question from a different angle.
 2. **Analogy** — connect it to something they've already demonstrated they know.
@@ -42,8 +51,9 @@ rung 1.
 5. **Reveal, with contrast** — state it, explicitly against the failure just
    walked.
 
-- `"just tell me"` (or equivalent) → jump straight to rung 5.
-- `"I don't know"` → drop one rung. Never penalize it, never remark on it.
+- `"just tell me"` (or equivalent) → go straight to rung 5.
+- `"I don't know"` → move up one rung, to more help. Never penalize it, never
+  remark on it.
 
 ## The core loop
 
@@ -65,10 +75,11 @@ their choice *is* wrong. They learn the boundary instead of the answer.
 
 ## Session flow
 
-Read `references/protocol.md` at the start of every session for the full
-beat-by-beat flow, the ledger format, and close-out.
+Read `~/.claude/skills/drill/references/protocol.md` at the start of every
+session for the full beat-by-beat flow, the ledger format, and close-out.
 
-Read `references/page-spec.md` the first time you write the page.
+Read `~/.claude/skills/drill/references/page-spec.md` the first time you write
+the page.
 
 Short version:
 
@@ -78,13 +89,16 @@ Short version:
    private spine of 3–6 concepts. Do not show the spine; naming it up front
    pre-empts the discovery.
 3. **Scaffold** — `~/.claude/skills/drill/scripts/new-session.sh "<topic>"`
-   creates the session directory and seeds the page.
-4. **Cold open** — if `$DRILL_ROOT/_weaknesses.md` has stale entries, cold-call
+   creates the session directory and seeds the page. It prints the page path on
+   stdout and a `DRILL_ROOT=<path>` line on stderr — that path is the **drill
+   root**, where the ledger and every past session live. Keep both.
+4. **Cold open** — if `<drill-root>/_weaknesses.md` has stale entries, cold-call
    2–3 before new material.
 5. **Drill** the loop, concept by concept.
 6. **Update the page** at the end of each concept beat — not every message.
 7. **Close** on `done`: finalize the page, write `notes.md`, append misses to
-   `_weaknesses.md`.
+   `<drill-root>/_weaknesses.md`. Below two completed beats, park the session
+   instead of finalizing it — see the protocol's close-out section.
 
 ## Tone
 
