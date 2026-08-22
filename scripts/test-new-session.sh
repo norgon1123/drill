@@ -206,6 +206,86 @@ grep -q "inside JSON strings write" "$TMP/script_out" \
   && pass "the </script> failure names the escaping fix" \
   || fail "no escaping hint in the </script> failure output"
 
+# I5 round 2: the payload that actually shows up in an XSS drill carries a
+# <script> *opening* tag before the closing one. Any scan that stops at the next
+# opening tag never reaches the literal close, reports ok, and lets the raw
+# "Unterminated string" through -- which is the message I5 exists to replace.
+mkdir -p "$DRILL_ROOT/fixture-script-open"
+cp "$out5" "$DRILL_ROOT/fixture-script-open/session.html"
+python3 - "$DRILL_ROOT/fixture-script-open/session.html" <<'PYEOF'
+import json, re, sys
+p = sys.argv[1]
+html = open(p, encoding="utf-8").read()
+pat = re.compile(
+    r'(<script id="session-data" type="application/json">)([\s\S]*?)(</script>)'
+)
+data = {
+    "sessionId": "2026-08-21-xss-sinks", "topic": "XSS sinks",
+    "date": "2026-08-21", "status": "live",
+    "timeline": [{
+        "scenario": "The payload is <script>alert(1)</script> in a comment field.",
+        "committed": "Said stripping the string 'script' is enough.",
+        "broke": "The filter is bypassed and the tag still executes.",
+        "correction": "Escape by output context; never blocklist tag names.",
+    }],
+    "concepts": [], "quiz": [],
+}
+# json.dumps leaves < / > alone, so the literal </script> survives into the page.
+body = json.dumps(data, indent=2)
+assert "</script>" in body and "<script>" in body
+html = pat.sub(lambda m: m.group(1) + "\n" + body + "\n" + m.group(3), html, count=1)
+open(p, "w", encoding="utf-8").write(html)
+PYEOF
+node "$HERE/check-page.mjs" "$DRILL_ROOT/fixture-script-open/session.html" >"$TMP/script_open_out" 2>&1
+[ "$?" -ne 0 ] \
+  && pass "a </script> preceded by a <script> opening tag is still rejected" \
+  || fail "a <script>...</script> payload passed the checker"
+
+grep -q '^FAIL: no literal "</script>"' "$TMP/script_open_out" \
+  && pass "the <script>-payload failure is reported as the escaping defect" \
+  || fail "the <script> payload was not caught by the </script> assertion"
+
+grep -q "Unterminated string" "$TMP/script_open_out" \
+  && fail "the raw JSON parser message leaked instead of the escaping hint" \
+  || pass "no raw Unterminated string message for a <script> payload"
+
+# I5 round 2, second half: the same truncation leaked the JSON tail into the
+# page shell, so session prose after the literal close could fire a shell
+# assertion about the page's own machinery.
+mkdir -p "$DRILL_ROOT/fixture-shell-leak"
+cp "$out5" "$DRILL_ROOT/fixture-shell-leak/session.html"
+python3 - "$DRILL_ROOT/fixture-shell-leak/session.html" <<'PYEOF'
+import json, re, sys
+p = sys.argv[1]
+html = open(p, encoding="utf-8").read()
+pat = re.compile(
+    r'(<script id="session-data" type="application/json">)([\s\S]*?)(</script>)'
+)
+data = {
+    "sessionId": "2026-08-21-xss-sinks", "topic": "XSS sinks",
+    "date": "2026-08-21", "status": "live",
+    "timeline": [{
+        "scenario": "The payload is <script>alert(1)</script> in a comment field.",
+        "committed": "Said the framework escapes it on render.",
+        "broke": "The comment is injected with innerHTML, which does not escape.",
+        "correction": "Never hand `fetch(` results straight to innerHTML.",
+    }],
+    "concepts": [], "quiz": [],
+}
+body = json.dumps(data, indent=2)
+assert "</script>" in body and "fetch(" in body.split("</script>", 1)[1]
+html = pat.sub(lambda m: m.group(1) + "\n" + body + "\n" + m.group(3), html, count=1)
+open(p, "w", encoding="utf-8").write(html)
+PYEOF
+node "$HERE/check-page.mjs" "$DRILL_ROOT/fixture-shell-leak/session.html" >"$TMP/leak_out" 2>&1
+grep -q "^FAIL: page makes no fetch" "$TMP/leak_out" \
+  && fail "session prose after a truncation point fired the fetch() shell guard" \
+  || pass "no fetch() shell failure from session prose after a <script> payload"
+
+grep -q "^ok: page makes no fetch" "$TMP/leak_out" \
+  && pass "the fetch() guard still runs against the shell" \
+  || fail "the fetch() guard did not run at all"
+
 # --- M14: a session directory without its _assets sibling has dead diagrams ---
 mkdir -p "$TMP/orphan/$today-orphan"
 cp "$out5" "$TMP/orphan/$today-orphan/session.html"

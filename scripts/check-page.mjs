@@ -17,13 +17,58 @@ const check = (cond, m) => (cond ? ok(m) : fail(m));
 
 const html = readFileSync(path, "utf8");
 
-// The shell is the page minus the session content. Session content is written
-// by the agent and is about whatever the user is being drilled on, so it must
-// never be scanned by the assertions that describe the page's own machinery --
-// a timeline entry about the Fetch API is not a fetch() call.
-const SESSION_BLOCK =
-  /<script id="session-data" type="application\/json">[\s\S]*?<\/script>/;
-const shell = html.replace(SESSION_BLOCK, "");
+const OPEN_TAG = '<script id="session-data" type="application/json">';
+const CLOSE_TAG = "</script>";
+
+// Where does the session-data block really end? A literal </script> inside the
+// JSON closes it early in the browser, so the first </script> after the open
+// tag is not necessarily the true end. Bounding the search on the next <script
+// opening tag does not help either: the payload that causes this in practice --
+// a whole <script>alert(1)</script> pasted into a drill about XSS -- carries
+// one. So walk the candidate ends in order and keep the first whose contents
+// parse as JSON. If that is not the first candidate, the block holds a literal
+// </script> and the page is broken however well the JSON reads.
+const openIdx = html.indexOf(OPEN_TAG);
+const bodyStart = openIdx + OPEN_TAG.length;
+const ends = [];
+if (openIdx !== -1) {
+  for (
+    let i = html.indexOf(CLOSE_TAG, bodyStart);
+    i !== -1;
+    i = html.indexOf(CLOSE_TAG, i + CLOSE_TAG.length)
+  ) {
+    ends.push(i);
+  }
+}
+
+let data = null;
+let jsonError = null;
+let literalCloseTag = false;
+let blockEnd = -1;
+for (let n = 0; n < ends.length; n++) {
+  const candidate = html.slice(bodyStart, ends[n]);
+  try {
+    data = JSON.parse(candidate);
+    blockEnd = ends[n];
+    literalCloseTag = n > 0;
+    break;
+  } catch (e) {
+    if (n === 0) jsonError = e;
+  }
+}
+// Nothing parsed: the JSON is broken for some other reason. Fall back to the
+// first candidate so the rest of the report still describes this page.
+if (blockEnd === -1 && ends.length) blockEnd = ends[0];
+
+// The shell is the page minus the session content, block tags included.
+// Session content is written by the agent and is about whatever the user is
+// being drilled on, so it must never be scanned by the assertions that describe
+// the page's own machinery -- a timeline entry about the Fetch API is not a
+// fetch() call, and neither is one that follows a pasted <script> tag.
+const shell =
+  blockEnd === -1
+    ? html
+    : html.slice(0, openIdx) + html.slice(blockEnd + CLOSE_TAG.length);
 
 // --- shell assertions -------------------------------------------------
 check(
@@ -37,37 +82,24 @@ check(
 );
 
 // --- session data -----------------------------------------------------
-const m = html.match(
-  /<script id="session-data" type="application\/json">([\s\S]*?)<\/script>/
-);
-if (!m) {
+if (openIdx === -1 || ends.length === 0) {
   fail("no <script id=\"session-data\" type=\"application/json\"> block");
   console.log(`\n${fails} failure(s)`);
   process.exit(1);
 }
 ok("has a session-data block");
 
-// A literal </script> inside the JSON closes the block early: the browser dumps
-// the remainder as body text and the parse below fails with a message that says
-// nothing about the real cause. Catch it here and name the fix.
-const openTag = '<script id="session-data" type="application/json">';
-const afterOpen = html.slice(html.indexOf(openTag) + openTag.length);
-const nextOpen = afterOpen.search(/<script\b/i);
-const region = nextOpen === -1 ? afterOpen : afterOpen.slice(0, nextOpen);
 check(
-  (region.match(/<\/script>/gi) || []).length <= 1,
+  !literalCloseTag,
   'no literal "</script>" inside session-data — inside JSON strings write "<\\/script>"'
 );
 
-let data;
-try {
-  data = JSON.parse(m[1]);
-  ok("session-data parses as JSON");
-} catch (e) {
-  fail(`session-data is not valid JSON: ${e.message}`);
+if (data === null) {
+  fail(`session-data is not valid JSON: ${jsonError.message}`);
   console.log(`\n${fails} failure(s)`);
   process.exit(1);
 }
+ok("session-data parses as JSON");
 
 for (const key of ["sessionId", "topic", "date", "status", "timeline", "concepts", "quiz"]) {
   check(key in data, `session-data has "${key}"`);
