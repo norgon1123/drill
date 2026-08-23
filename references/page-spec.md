@@ -1,26 +1,36 @@
 # Drill page spec
 
-How to fill in `session.html`. Read before your first page write.
+How to fill in `session.html`. **This file is for the close-out subagent**,
+which authors the concept cards and the quiz with a fresh context and can afford
+to read it. The drilling agent does not read it: it writes only beats, and
+`update-page.py` states each field's rule at the moment a write breaks it.
 
 ## The one rule
 
-**You only ever edit the `<script id="session-data" type="application/json">`
-block.** The page renders itself from that JSON. Never hand-write HTML into the
-page, never touch the CSS or the renderer. Replace the JSON block wholesale each
-time — it is small, and a full replacement cannot corrupt the surrounding file
-the way a partial edit can.
-
-The one exception is close-out: the trailing `<script>` block carrying the
-`DRILL_RELOAD` marker is deleted entirely once, at that point. See
-`~/.claude/skills/drill/references/protocol.md`'s close-out section for the
-procedure.
-
-After every write, run the checker. It is fast and it catches the mistakes that
-silently produce a broken page:
+**You never edit `session.html` yourself.** Every write goes through
+`scripts/update-page.py`, which splices your fragment into the
+`<script id="session-data" type="application/json">` block, validates the
+result, and runs the checker before it returns:
 
 ```bash
-node ~/.claude/skills/drill/scripts/check-page.mjs "<path>"
+python3 ~/.claude/skills/drill/scripts/update-page.py add-beat     "<page>"  # one beat
+python3 ~/.claude/skills/drill/scripts/update-page.py add-concept  "<page>"  # one card
+python3 ~/.claude/skills/drill/scripts/update-page.py set-quiz     "<page>"  # the quiz
+python3 ~/.claude/skills/drill/scripts/update-page.py finalize     "<page>"  # close-out
+python3 ~/.claude/skills/drill/scripts/update-page.py show         "<page>"  # read it back
 ```
+
+Each write subcommand takes its JSON on stdin — send a heredoc quoted `<<'JSON'`
+so the shell leaves your content alone. Send only what is new: the script keeps
+everything already on the page. Re-emitting the whole document each beat is
+what this exists to prevent.
+
+The rest of the page is not yours. Never hand-write HTML, never touch the CSS or
+the renderer. `finalize` handles the one structural edit the page ever needs —
+deleting the trailing `DRILL_RELOAD` script block at close-out.
+
+Everything below describes what belongs in the fields. The schema is unchanged;
+only the delivery is.
 
 ## Schema
 
@@ -39,8 +49,8 @@ node ~/.claude/skills/drill/scripts/check-page.mjs "<path>"
   ],
   "quiz": [
     { "q": "...", "fromYourSession": true,
-      "options": [ { "text": "...", "correct": true, "why": "..." },
-                   { "text": "...", "correct": false, "why": "..." } ] }
+      "options": [ { "text": "...", "correct": false, "why": "..." },
+                   { "text": "...", "correct": true, "why": "..." } ] }
   ]
 }
 ```
@@ -51,20 +61,20 @@ them. `status` flips `live` → `final` exactly once, at close-out.
 Text fields support `` `backticks` `` for inline code. The renderer escapes
 everything else, so no HTML reaches the page.
 
-**One thing the renderer cannot save you from: never write a literal
-`</script>` inside any string.** JSON does not escape `/`, so those characters
-close the session-data block early — the browser dumps the rest of the JSON into
-the page as text, and the checker reports the JSON as unterminated. Write
-`<\/script>` instead: JSON reads `\/` as `/`, so the user still sees
-`</script>`. This comes up the moment the topic is CSP, XSS sinks, or HTML
-templating.
+A literal `</script>` inside a string would close the session-data block early —
+JSON does not escape `/`, so the browser would dump the rest of the JSON onto
+the page as text. `update-page.py` rewrites it to `<\/script>` on the way in,
+which JSON reads back as `/`, so the user still sees `</script>`. Write it
+plainly and let the script handle it. This comes up the moment the topic is CSP,
+XSS sinks, or HTML templating.
 
 ## timeline — the personalized spine
 
 One entry per beat, appended as it completes. This is the part of the page that
 no generic reference could give the user, so it carries the most weight.
 
-- `scenario` — the setup, with its numbers intact.
+- `scenario` — the setup's key, with its numbers intact. Not a restatement of
+  what was already said in chat; the beat is a stub, four one-line fields.
 - `committed` — **the user's own words**, near-verbatim. Do not clean it up or
   restate it more correctly than they said it. Seeing what they actually said is
   the point.
@@ -83,8 +93,14 @@ never committed, write no entry at all — there is nothing of theirs to record.
 
 ## concepts — the reference layer
 
-One card per spine concept. Written to be re-read in three weeks with no memory
-of the conversation.
+One card per spine concept, **authored at close-out**, from the timeline, in the
+same read that produces the quiz. They are not written during the drill: their
+three long fields restate prose the drilling agent had just written in chat, and
+paying for that twice was a third of its page-write cost. Written to be re-read
+in three weeks with no memory of the conversation.
+
+`finalize` refuses a page with no cards, so a close-out that skips this step
+fails loudly rather than shipping a page with no reference layer.
 
 - `title` — a claim, not a topic. "Partition count caps consumer parallelism",
   not "Partitions".
@@ -137,6 +153,15 @@ would pick teaches nothing and makes the quiz score meaningless.
 - At least two options per question — the checker rejects a question with
   only one.
 - Exactly one option per question has `correct: true`.
+- **Randomize which slot holds the correct option.** Options render in the
+  order you write them — nothing shuffles them at display time — so if you
+  always write the answer first, the page trains position, not the mechanism.
+  Pick the correct option's index per question, spread across every available
+  slot, and never let the answer sit in the same slot on three questions in a
+  row. Across a 6–10 question quiz, no single slot should hold the answer more
+  than about a third of the time, and the first slot must not be the answer for
+  every question. Author each question's options in their misconception order
+  first, then move the correct one to its chosen slot before emitting the JSON.
 - Every option needs a `why`, **including the correct one** — the correct
   option's `why` states the mechanism.
 - Ask about the *mechanism*, not trivia. "How many consume?" is better than
@@ -148,9 +173,11 @@ would pick teaches nothing and makes the quiz score meaningless.
 
 > **Q:** 12 partitions, 20 consumers in one group. How many consume?
 >
-> - **12** ✓ — *One partition per consumer per group; the extra 8 idle.*
 > - **20** ✗ — *Assumes messages are handed out per-message, like a work queue.
 >   Assignment is per-partition, decided at rebalance.*
+> - **12** ✓ — *One partition per consumer per group; the extra 8 idle.*
 > - **1** ✗ — *Confuses a consumer group with a single-consumer subscription.*
 
 Each wrong option names the mental model that produces it. That is the bar.
+Note the answer sits in the middle slot here — that placement is a per-question
+coin flip, not a default.
