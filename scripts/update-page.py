@@ -26,8 +26,32 @@ BLOCK = re.compile(
 )
 RELOAD_BLOCK = re.compile(r'\n*<script>\n// DRILL_RELOAD[\s\S]*?\n</script>\n?')
 
-BEAT_FIELDS = ("scenario", "committed", "broke", "correction")
-CONCEPT_FIELDS = ("title", "mechanism", "whyIntuitionFails", "boundary")
+# What each field is for, in the words the agent needs at the moment it gets one
+# wrong. These used to live in references/page-spec.md, which cost 7k of resident
+# context all session to state rules needed at the instant a write is refused.
+# The script was already the enforcement point; it is the documentation point
+# now too, and the spec is read only by the close-out subagent.
+BEAT_RULES = {
+    "scenario": "the setup with its numbers intact — keep it to the key, not a "
+                "restatement of what you already said in chat",
+    "committed": "the user's own words, near-verbatim; do not clean it up or "
+                 "restate it more correctly than they said it",
+    "broke": "the specific failure, not the category — \"8 consumers idle, "
+             "throughput flat\" beats \"it doesn't scale\"",
+    "correction": "the mechanism in one line, phrased to be useful cold",
+}
+CONCEPT_RULES = {
+    "title": "a claim, not a topic — \"Partition count caps consumer "
+             "parallelism\", not \"Partitions\"",
+    "mechanism": "how it actually works, one or two sentences",
+    "whyIntuitionFails": "the specific wrong mental model, named; this is the "
+                         "field that makes the correct answer stick",
+    "boundary": "where the correct approach itself stops working — every "
+                "concept has one",
+}
+BEAT_FIELDS = tuple(BEAT_RULES)
+CONCEPT_FIELDS = tuple(CONCEPT_RULES)
+UNWALKED = "Not walked \u2014 "
 MERMAID_TYPES = {
     "flowchart", "graph", "sequenceDiagram", "stateDiagram", "stateDiagram-v2",
     "classDiagram", "erDiagram", "journey", "gantt", "pie", "timeline",
@@ -89,12 +113,13 @@ def stdin_json(what):
         die(f"stdin is not valid JSON: {e}")
 
 
-def require_strings(obj, fields, label):
+def require_strings(obj, rules, label):
     if not isinstance(obj, dict):
         die(f"{label} must be a JSON object, got {type(obj).__name__}")
-    missing = [k for k in fields if not str(obj.get(k, "")).strip()]
+    missing = [k for k in rules if not str(obj.get(k, "")).strip()]
     if missing:
-        die(f"{label} needs a non-empty {', '.join(missing)}")
+        die(f"{label} needs a non-empty {', '.join(missing)}\n" + "\n".join(
+            f"  {k}: {rules[k]}" for k in missing))
 
 
 def reject_unknown(obj, allowed, label):
@@ -121,7 +146,19 @@ def cmd_add_beat(args):
     html, data = read_page(args.page)
     beat = stdin_json("a timeline beat")
     reject_unknown(beat, BEAT_FIELDS, "beat")
-    require_strings(beat, BEAT_FIELDS, "beat")
+    require_strings(beat, BEAT_RULES, "beat")
+    # `next` cuts a beat short before the failure is walked, and the protocol
+    # prefixes both broke and correction to say so. Prefixing one and not the
+    # other dresses an unwalked failure up as one you walked, which is the one
+    # thing the timeline must never do -- and it silently miscounts at finalize,
+    # where the prefix is what separates a completed beat from an abandoned one.
+    flagged = [k for k in ("broke", "correction") if beat[k].startswith(UNWALKED)]
+    if len(flagged) == 1:
+        other = "correction" if flagged[0] == "broke" else "broke"
+        die(f'only {flagged[0]} carries the "{UNWALKED}" prefix. A beat cut '
+            f"short by `next` was not walked in either field: prefix {other} "
+            "too, saying in one line what would have happened. If you did walk "
+            f"the failure, drop the prefix from {flagged[0]}.")
     data.setdefault("timeline", []).append({k: beat[k] for k in BEAT_FIELDS})
     write_page(args.page, html, data)
     run_checker(args.page)
@@ -133,7 +170,7 @@ def cmd_add_concept(args):
     html, data = read_page(args.page)
     c = stdin_json("a concept card")
     reject_unknown(c, CONCEPT_FIELDS + ("diagram",), "concept")
-    require_strings(c, CONCEPT_FIELDS, "concept")
+    require_strings(c, CONCEPT_RULES, "concept")
     card = {k: c[k] for k in CONCEPT_FIELDS}
     if "diagram" in c:
         # "" passes the renderer but fails the checker, and an unknown graph
@@ -190,11 +227,18 @@ def cmd_finalize(args):
     html, data = read_page(args.page)
     beats = [
         t for t in data.get("timeline", [])
-        if not str(t.get("broke", "")).startswith("Not walked — ")
+        if not str(t.get("broke", "")).startswith(UNWALKED)
     ]
     if len(beats) < 2:
         die(f"only {len(beats)} completed beat(s) — park the session instead "
             "of finalizing it (protocol §7)")
+    # Cards are authored at close-out from the timeline, not during the drill,
+    # so an empty concepts array means close-out skipped the step -- not that
+    # the session had nothing to say. A final page with no reference layer is
+    # the artifact the user re-reads in three weeks, missing.
+    if not data.get("concepts"):
+        die("no concept card on the page — close-out authors one per spine "
+            "concept from the timeline before finalizing (add-concept)")
     quiz = data.get("quiz", [])
     if len(quiz) < 6:
         die(f"final pages need at least 6 quiz questions, got {len(quiz)}; "

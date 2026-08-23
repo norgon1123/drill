@@ -1,6 +1,9 @@
 # Drill page spec
 
-How to fill in `session.html`. Read before your first page write.
+How to fill in `session.html`. **This file is for the close-out subagent**,
+which authors the concept cards and the quiz with a fresh context and can afford
+to read it. The drilling agent does not read it: it writes only beats, and
+`update-page.py` states each field's rule at the moment a write breaks it.
 
 ## The one rule
 
@@ -70,7 +73,8 @@ XSS sinks, or HTML templating.
 One entry per beat, appended as it completes. This is the part of the page that
 no generic reference could give the user, so it carries the most weight.
 
-- `scenario` — the setup, with its numbers intact.
+- `scenario` — the setup's key, with its numbers intact. Not a restatement of
+  what was already said in chat; the beat is a stub, four one-line fields.
 - `committed` — **the user's own words**, near-verbatim. Do not clean it up or
   restate it more correctly than they said it. Seeing what they actually said is
   the point.
@@ -89,8 +93,14 @@ never committed, write no entry at all — there is nothing of theirs to record.
 
 ## concepts — the reference layer
 
-One card per spine concept. Written to be re-read in three weeks with no memory
-of the conversation.
+One card per spine concept, **authored at close-out**, from the timeline, in the
+same read that produces the quiz. They are not written during the drill: their
+three long fields restate prose the drilling agent had just written in chat, and
+paying for that twice was a third of its page-write cost. Written to be re-read
+in three weeks with no memory of the conversation.
+
+`finalize` refuses a page with no cards, so a close-out that skips this step
+fails loudly rather than shipping a page with no reference layer.
 
 - `title` — a claim, not a topic. "Partition count caps consumer parallelism",
   not "Partitions".
