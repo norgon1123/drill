@@ -165,6 +165,68 @@ mkquiz 6 yes | "$UP" set-quiz "$page2" >/dev/null 2>&1
 "$UP" finalize "$page2" >/dev/null 2>&1
 refused "$?" "finalize does not count 'Not walked — ' entries as completed beats"
 
+# A page of its own for the field-rule cases below, so the assertions above
+# keep their page in the state they left it in.
+page3="$("$HERE/new-session.sh" "Field Rules" 2>/dev/null)"
+
+# --- field rules are enforced here, not in a doc the agent has to read -------
+# The page spec used to carry these rules and cost 7k of resident context to
+# say them. The script is the enforcement point; making it the documentation
+# point means the rule arrives exactly when it is broken.
+beat "s" "c" "" "fix" | "$UP" add-beat "$page3" >"$TMP/err" 2>&1
+grep -qi "specific failure" "$TMP/err" \
+  && pass "empty broke is refused with the rule, not just the field name" \
+  || fail "refusal did not state the rule: $(cat "$TMP/err")"
+
+beat "s" "c" "b" "" | "$UP" add-beat "$page3" >"$TMP/err" 2>&1
+grep -qi "useful cold" "$TMP/err" \
+  && pass "empty correction is refused with the rule" \
+  || fail "refusal did not state the rule: $(cat "$TMP/err")"
+
+printf '{"title":"t","mechanism":"","whyIntuitionFails":"w","boundary":"b"}' \
+  | "$UP" add-concept "$page3" >"$TMP/err" 2>&1
+grep -qi "how it actually works" "$TMP/err" \
+  && pass "empty mechanism is refused with the rule" \
+  || fail "refusal did not state the rule: $(cat "$TMP/err")"
+
+printf '{"title":"t","mechanism":"m","whyIntuitionFails":"w","boundary":""}' \
+  | "$UP" add-concept "$page3" >"$TMP/err" 2>&1
+grep -qi "stops working" "$TMP/err" \
+  && pass "empty boundary is refused with the rule" \
+  || fail "refusal did not state the rule: $(cat "$TMP/err")"
+
+# --- an unwalked beat is unwalked in both fields ------------------------------
+# `next` mid-beat prefixes both broke and correction. Prefixing only one dresses
+# a failure you never walked up as one you did, which is the one thing the
+# timeline must never do.
+beat "s" "c" "Not walked — would have stalled" "cap is per group" \
+  | "$UP" add-beat "$page3" >"$TMP/err" 2>&1
+refused "$?" "add-beat refuses a half-prefixed 'Not walked — ' beat"
+grep -qi "Not walked" "$TMP/err" \
+  && pass "the refusal names the prefix rule" \
+  || fail "refusal did not name the prefix: $(cat "$TMP/err")"
+
+beat "s" "c" "Not walked — would have stalled" "Not walked — cap is per group" \
+  | "$UP" add-beat "$page3" >/dev/null 2>&1
+check "$?" "add-beat accepts a beat prefixed in both fields"
+
+# --- finalize owes the user a reference layer --------------------------------
+# Concept cards are authored at close-out now, not during the drill, so an
+# empty concepts array means close-out skipped the step rather than that the
+# session had no concepts.
+beat "s1" "c1" "b1" "f1" | "$UP" add-beat "$page3" >/dev/null 2>&1
+beat "s2" "c2" "b2" "f2" | "$UP" add-beat "$page3" >/dev/null 2>&1
+mkquiz 6 yes | "$UP" set-quiz "$page3" >/dev/null 2>&1
+"$UP" finalize "$page3" >"$TMP/err" 2>&1
+refused "$?" "finalize refuses a page with no concept cards"
+grep -qi "concept card" "$TMP/err" \
+  && pass "the refusal names the missing cards" \
+  || fail "refusal did not name the cards: $(cat "$TMP/err")"
+
+printf '%s' "$concept" | "$UP" add-concept "$page3" >/dev/null 2>&1
+"$UP" finalize "$page3" >/dev/null 2>&1
+check "$?" "finalize accepts once the cards are written"
+
 # --- show stays compact ------------------------------------------------
 "$UP" show "$page" >"$TMP/show" 2>&1
 check "$?" "show exits 0"
