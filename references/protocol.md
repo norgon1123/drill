@@ -16,20 +16,31 @@ which part you picked and why.
 
 ## 2. Ground yourself as the SME
 
-Before the first scenario:
+Before the first scenario, dispatch the research subagent — the full brief is in
+`~/.claude/skills/drill/references/research-brief.md`. It reads the docs so you
+do not have to hold them; you get back verified facts, known traps, and a
+proposed spine.
 
-- Look up anything version- or tool-specific. Defaults change between major
-  versions and a wrong default is exactly the kind of thing an interviewer
-  catches. Check the real docs.
+What the dispatch does not change:
+
+- Anything the subagent marks **unverified** is unverified for you too. Say
+  "I'm not certain of this" when it comes up. A subagent's confidence is not a
+  source; non-negotiable #2 applies to secondhand claims exactly as it does to
+  your own.
 - Where the user's supplied material contradicts the documentation, do not
   silently pick a side — that contradiction is itself a teaching beat. Raise it
   when the relevant concept comes up.
-- Build a private **spine** of 3–6 concepts, ordered so each failure sets up the
-  next. **Do not show the spine to the user.** Naming what they're about to
-  learn pre-empts the discovery the whole method depends on.
+- The spine is yours to edit — reorder it, cut a concept, replace one that does
+  not fit what intake told you. **Do not show the spine to the user.** Naming
+  what they're about to learn pre-empts the discovery the whole method depends
+  on.
 
 A good spine concept has a failure mode that is: concrete, numeric, and
 counter-intuitive to someone who has read about the topic but not run it.
+
+If a claim comes up mid-drill that the brief did not cover, dispatch a second
+narrow research subagent for that claim alone. Do not guess, and do not start
+reading docs into the drill's context.
 
 ## 3. Scaffold the page
 
@@ -111,19 +122,39 @@ walk the failure. If they had not, log nothing and move on.
 
 At the **end of each concept beat** — not every message, and not mid-beat.
 
-Rewrite only the `<script id="session-data" type="application/json">` block in
-`session.html`. Leave the rest of the file untouched. See
-`~/.claude/skills/drill/references/page-spec.md` for the schema and the
-authoring rules.
-
-After each write:
+Write it with `update-page.py`, which splices your fragment into the page's
+`session-data` block. You send only what is new:
 
 ```bash
-node ~/.claude/skills/drill/scripts/check-page.mjs "<path-to-session.html>"
+python3 ~/.claude/skills/drill/scripts/update-page.py add-beat "<page>" <<'JSON'
+{"scenario": "...", "committed": "...", "broke": "...", "correction": "..."}
+JSON
+
+python3 ~/.claude/skills/drill/scripts/update-page.py add-concept "<page>" <<'JSON'
+{"title": "...", "mechanism": "...", "whyIntuitionFails": "...",
+ "boundary": "...", "diagram": "flowchart LR\n  A --> B"}
+JSON
 ```
 
-If it fails, fix the JSON before continuing the drill. Never leave the page in a
-failing state across a beat.
+See `~/.claude/skills/drill/references/page-spec.md` for what belongs in each
+field — that has not changed, only how it gets there.
+
+Three things this buys you, all of which used to be your problem:
+
+- It runs the checker itself and refuses the write if the page would break, so
+  there is no separate `check-page.mjs` step during the drill.
+- It escapes a literal `</script>` for you. Write it plainly in your JSON.
+- `add-concept` replaces a card with the same `title` instead of duplicating it,
+  so revising a card is the same command as writing one.
+
+**Never rewrite the `session-data` block by hand, and never read `session.html`
+into your context to do it.** Re-emitting the whole page each beat grows
+quadratically with the session and is the single largest avoidable draw on your
+context. To see the page's current state, use `update-page.py show "<page>"` —
+it prints a summary, not the document.
+
+If the script refuses a write, fix the fragment and re-run it. Never leave the
+page in a failing state across a beat.
 
 ## 6b. Resuming an interrupted session
 
@@ -136,7 +167,9 @@ directory for today:
 
 1. Find it: `ls "<drill-root>" | grep -i <slug>`. If several match today's date,
    take the highest-numbered one — that is the most recent.
-2. Read `session.html`'s `session-data` block and branch on `status`:
+2. Run `update-page.py show "<page>"` and branch on `status`. Use `--full` only
+   if the summary leaves you unable to continue — resuming needs the shape of
+   what happened, not every word of it:
    - `"live"` — resume this page in place. A parked session is `live`, and it
      may already have a `notes.md`; that is expected, and you overwrite that
      file at close-out.
@@ -161,11 +194,15 @@ There is not enough material for an honest quiz, and a `final` page owes the
 user 6 questions and at least one drawn from a real miss. Inventing those is
 worse than not finalizing. So:
 
-1. Leave `status` as `"live"` and leave the reload block in place.
+Do this inline — it is three short steps with no quiz to author, and dispatching
+it would cost more than it saves.
+
+1. Leave `status` as `"live"` and leave the reload block in place. There is
+   nothing to write to the page; `update-page.py finalize` would refuse anyway,
+   which is the safety net, not the instruction.
 2. Write `notes.md` (format below) with whatever did land.
-3. Run the checker. The `live` assertions apply and must pass.
-4. Append any misses to `<drill-root>/_weaknesses.md` (format below).
-5. Tell the user in one line that the session is parked rather than finished,
+3. Append any misses to `<drill-root>/_weaknesses.md` (format below).
+4. Tell the user in one line that the session is parked rather than finished,
    and that naming the topic again picks it up where it stopped. §6b resumes it.
 
 Never pad the quiz or set `fromYourSession` on a question you did not draw from
@@ -173,20 +210,21 @@ a real miss just to satisfy the checker. Parking is the way out.
 
 ### Two or more completed beats — finalize
 
-1. **Write the quiz.** 6–10 questions, authored per
-   `~/.claude/skills/drill/references/page-spec.md`.
-   At least one must carry `fromYourSession: true` and be built from a
-   misconception the user actually held today.
-2. **Flip `status` to `"final"`.**
-3. **Strip the reload script** — delete the entire trailing
-   `<script>` block containing the `DRILL_RELOAD` marker, including its tags.
-   `check-page.mjs` enforces this.
-4. **Run the checker.** It applies the `final`-only assertions (≥6 questions,
-   at least one `fromYourSession`). It must pass.
-5. **Write `notes.md`** in the session directory (format below).
-6. **Append to `<drill-root>/_weaknesses.md`** (format below).
-7. Tell the user the page is final and where it is. Do not summarize the
-   session in chat — the page is the summary.
+Dispatch the close-out subagent. The full brief is in
+`~/.claude/skills/drill/references/closeout-brief.md`; it authors the quiz, runs
+`update-page.py set-quiz` and `finalize`, writes `notes.md`, and appends to the
+ledger. Its entire input is on disk, which is why it can be dispatched at the
+one point in the session where your context is worst.
+
+**One thing is not on disk and you must pass it in: the hint rung the user
+reached on each miss.** The ledger is useless without it — rung 4–5 means
+genuinely unknown, rung 1–2 means recall failure, and those want different
+re-drills. Pass the cold-call results from §4 too, so the subagent knows which
+existing boxes to check.
+
+When it returns anything but `PASS`, fix the page before telling the user it is
+done. Then tell them the page is final and where it is. Do not summarize the
+session in chat — the page is the summary.
 
 ### `notes.md` format
 

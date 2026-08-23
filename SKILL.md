@@ -85,9 +85,10 @@ Short version:
 
 1. **Intake** — topic, plus any material handed over (job description, vault
    notes, docs, URLs). Read all of it before drilling.
-2. **Ground as SME** — research anything version- or tool-specific. Build a
-   private spine of 3–6 concepts. Do not show the spine; naming it up front
-   pre-empts the discovery.
+2. **Ground as SME** — dispatch the research subagent
+   (`references/research-brief.md`) rather than reading docs yourself. It
+   returns verified facts and a proposed spine of 3–6 concepts. Do not show the
+   spine; naming it up front pre-empts the discovery.
 3. **Scaffold** — `~/.claude/skills/drill/scripts/new-session.sh "<topic>"`
    creates the session directory and seeds the page. It prints the page path on
    stdout and a `DRILL_ROOT=<path>` line on stderr — that path is the **drill
@@ -95,10 +96,26 @@ Short version:
 4. **Cold open** — if `<drill-root>/_weaknesses.md` has stale entries, cold-call
    2–3 before new material.
 5. **Drill** the loop, concept by concept.
-6. **Update the page** at the end of each concept beat — not every message.
-7. **Close** on `done`: finalize the page, write `notes.md`, append misses to
-   `<drill-root>/_weaknesses.md`. Below two completed beats, park the session
-   instead of finalizing it — see the protocol's close-out section.
+6. **Update the page** at the end of each concept beat — not every message —
+   with `scripts/update-page.py`. Never hand-edit the page.
+7. **Close** on `done`: dispatch the close-out subagent
+   (`references/closeout-brief.md`). Below two completed beats, park the session
+   inline instead of finalizing it — see the protocol's close-out section.
+
+## Context budget
+
+The drill degrades as your context fills, and it fills from the work *around*
+the conversation, not the conversation itself. Two rules follow, and they are
+the reason stages 2 and 7 above are dispatched rather than done inline:
+
+- **Never read a doc page, a session page, or a template into your own
+  context.** Docs go to the research subagent. The session page is read with
+  `update-page.py show` and written with its other subcommands. You should never
+  have cause to `cat session.html`.
+- **Keep the loop itself in your context, always.** The user's exact wording,
+  which rung they reached, what they already broke — non-negotiable #4 and the
+  escalation rule both depend on it. Never dispatch a scenario, a consequence,
+  or a hint to a subagent.
 
 ## Tone
 

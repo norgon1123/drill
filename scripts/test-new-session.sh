@@ -72,9 +72,14 @@ grep -q "SENTINEL" "$out" \
   || fail "rerun overwrote an existing session"
 
 # a second copy of mermaid must not be re-copied on every run (cheap check: mtime stable)
-before="$(stat -f %m "$DRILL_ROOT/_assets/mermaid.min.js")"
+# stat's mtime flag is spelled differently on BSD/macOS and GNU/Linux. GNU goes
+# first: its -f means "filesystem", so BSD's spelling there prints a block of
+# filesystem stats -- including a free-block count that changes between calls,
+# which reads as a changed mtime.
+mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1"; }
+before="$(mtime "$DRILL_ROOT/_assets/mermaid.min.js")"
 "$HERE/new-session.sh" "Another Topic" >/dev/null 2>&1
-after="$(stat -f %m "$DRILL_ROOT/_assets/mermaid.min.js")"
+after="$(mtime "$DRILL_ROOT/_assets/mermaid.min.js")"
 [ "$before" = "$after" ] && pass "mermaid not re-copied when present" || fail "mermaid re-copied unnecessarily"
 
 # missing argument is an error, not a silent empty session

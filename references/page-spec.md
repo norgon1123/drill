@@ -4,23 +4,30 @@ How to fill in `session.html`. Read before your first page write.
 
 ## The one rule
 
-**You only ever edit the `<script id="session-data" type="application/json">`
-block.** The page renders itself from that JSON. Never hand-write HTML into the
-page, never touch the CSS or the renderer. Replace the JSON block wholesale each
-time — it is small, and a full replacement cannot corrupt the surrounding file
-the way a partial edit can.
-
-The one exception is close-out: the trailing `<script>` block carrying the
-`DRILL_RELOAD` marker is deleted entirely once, at that point. See
-`~/.claude/skills/drill/references/protocol.md`'s close-out section for the
-procedure.
-
-After every write, run the checker. It is fast and it catches the mistakes that
-silently produce a broken page:
+**You never edit `session.html` yourself.** Every write goes through
+`scripts/update-page.py`, which splices your fragment into the
+`<script id="session-data" type="application/json">` block, validates the
+result, and runs the checker before it returns:
 
 ```bash
-node ~/.claude/skills/drill/scripts/check-page.mjs "<path>"
+python3 ~/.claude/skills/drill/scripts/update-page.py add-beat     "<page>"  # one beat
+python3 ~/.claude/skills/drill/scripts/update-page.py add-concept  "<page>"  # one card
+python3 ~/.claude/skills/drill/scripts/update-page.py set-quiz     "<page>"  # the quiz
+python3 ~/.claude/skills/drill/scripts/update-page.py finalize     "<page>"  # close-out
+python3 ~/.claude/skills/drill/scripts/update-page.py show         "<page>"  # read it back
 ```
+
+Each write subcommand takes its JSON on stdin — send a heredoc quoted `<<'JSON'`
+so the shell leaves your content alone. Send only what is new: the script keeps
+everything already on the page. Re-emitting the whole document each beat is
+what this exists to prevent.
+
+The rest of the page is not yours. Never hand-write HTML, never touch the CSS or
+the renderer. `finalize` handles the one structural edit the page ever needs —
+deleting the trailing `DRILL_RELOAD` script block at close-out.
+
+Everything below describes what belongs in the fields. The schema is unchanged;
+only the delivery is.
 
 ## Schema
 
@@ -51,13 +58,12 @@ them. `status` flips `live` → `final` exactly once, at close-out.
 Text fields support `` `backticks` `` for inline code. The renderer escapes
 everything else, so no HTML reaches the page.
 
-**One thing the renderer cannot save you from: never write a literal
-`</script>` inside any string.** JSON does not escape `/`, so those characters
-close the session-data block early — the browser dumps the rest of the JSON into
-the page as text, and the checker reports the JSON as unterminated. Write
-`<\/script>` instead: JSON reads `\/` as `/`, so the user still sees
-`</script>`. This comes up the moment the topic is CSP, XSS sinks, or HTML
-templating.
+A literal `</script>` inside a string would close the session-data block early —
+JSON does not escape `/`, so the browser would dump the rest of the JSON onto
+the page as text. `update-page.py` rewrites it to `<\/script>` on the way in,
+which JSON reads back as `/`, so the user still sees `</script>`. Write it
+plainly and let the script handle it. This comes up the moment the topic is CSP,
+XSS sinks, or HTML templating.
 
 ## timeline — the personalized spine
 

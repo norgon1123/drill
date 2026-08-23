@@ -93,21 +93,47 @@ The vault default is personal to this checkout's author; set `DRILL_ROOT` (or
 
 | Path | What it is |
 |---|---|
-| `SKILL.md` | Non-negotiables, hint ladder, core loop, tone |
+| `SKILL.md` | Non-negotiables, hint ladder, core loop, context budget, tone |
 | `references/protocol.md` | Beat-by-beat session flow, resume, close-out, ledger formats |
 | `references/page-spec.md` | Page JSON schema and authoring rules |
+| `references/research-brief.md` | Dispatch brief for the SME grounding subagent |
+| `references/closeout-brief.md` | Dispatch brief for the close-out subagent |
 | `scripts/new-session.sh` | Scaffolds a session directory, seeds the page |
-| `scripts/check-page.mjs` | Validates a page against the contract; run after every write |
+| `scripts/update-page.py` | The only writer of the page; validates and checks each write |
+| `scripts/check-page.mjs` | Validates a page against the contract |
 | `assets/template.html` | Self-rendering page: cards, mermaid, scored quiz, live reload |
 | `assets/mermaid.min.js` | Vendored mermaid 11.17.0 (MIT), for offline pages |
+
+## Context budget
+
+A drill degrades as the agent's context fills, and it fills from the work
+*around* the conversation rather than the conversation itself — a five-concept
+drill is maybe 20–30k tokens of actual dialogue. The other two sinks are handled
+structurally:
+
+- **Docs** go to a research subagent, which returns ~800 words of verified facts
+  and a proposed spine instead of leaving whole documentation pages resident for
+  the rest of the session.
+- **Page writes** go through `scripts/update-page.py`, so the agent sends one
+  beat at a time rather than re-emitting the growing document every time — the
+  cost of a write is flat instead of quadratic. The script also runs the
+  checker, escapes `</script>`, and refuses anything the contract would reject.
+- **Close-out** — quiz, notes, ledger — goes to a subagent too. Its input is
+  already on disk, and it fires exactly when context is worst.
+
+The drill loop itself stays in the main context, always. It depends on the
+user's exact wording and which hint rung they reached, so it is never dispatched.
 
 ## Tests
 
 ```bash
 bash scripts/test-skill-frontmatter.sh
 bash scripts/test-new-session.sh
+bash scripts/test-update-page.sh
 ```
 
-The second covers the parts that are easy to get quietly wrong: numbered
-re-drills, finished pages left untouched, a literal `</script>` in session data,
-and a clean failure when `python3` is missing.
+`test-new-session.sh` covers numbered re-drills, finished pages left untouched,
+a literal `</script>` in session data, and a clean failure when `python3` is
+missing. `test-update-page.sh` covers the page writer: earlier beats surviving
+later writes, `</script>` escaping, and every precondition that would otherwise
+produce a page the checker rejects.
