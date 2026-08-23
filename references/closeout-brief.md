@@ -51,7 +51,10 @@ Use a general-purpose subagent. Fill the bracketed slots and send this verbatim:
 > *thinking* that leads there, not just say it is wrong. At least one question
 > carries `fromYourSession: true` and is built from a misconception the user
 > actually held today — read it off the timeline, do not invent one. Aim for one
-> per concept they missed. Ask about mechanisms, not trivia.
+> per concept they missed. Ask about mechanisms, not trivia. Vary which slot
+> holds the correct option — options render in the order you write them, so
+> choose a different index per question and spread the answer across all the
+> slots; do not default to writing the correct option first.
 >
 > **3. Finalize.**
 > `python3 [skill dir]/scripts/update-page.py finalize "[page]"`

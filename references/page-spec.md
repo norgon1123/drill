@@ -46,8 +46,8 @@ only the delivery is.
   ],
   "quiz": [
     { "q": "...", "fromYourSession": true,
-      "options": [ { "text": "...", "correct": true, "why": "..." },
-                   { "text": "...", "correct": false, "why": "..." } ] }
+      "options": [ { "text": "...", "correct": false, "why": "..." },
+                   { "text": "...", "correct": true, "why": "..." } ] }
   ]
 }
 ```
@@ -143,6 +143,15 @@ would pick teaches nothing and makes the quiz score meaningless.
 - At least two options per question — the checker rejects a question with
   only one.
 - Exactly one option per question has `correct: true`.
+- **Randomize which slot holds the correct option.** Options render in the
+  order you write them — nothing shuffles them at display time — so if you
+  always write the answer first, the page trains position, not the mechanism.
+  Pick the correct option's index per question, spread across every available
+  slot, and never let the answer sit in the same slot on three questions in a
+  row. Across a 6–10 question quiz, no single slot should hold the answer more
+  than about a third of the time, and the first slot must not be the answer for
+  every question. Author each question's options in their misconception order
+  first, then move the correct one to its chosen slot before emitting the JSON.
 - Every option needs a `why`, **including the correct one** — the correct
   option's `why` states the mechanism.
 - Ask about the *mechanism*, not trivia. "How many consume?" is better than
@@ -154,9 +163,11 @@ would pick teaches nothing and makes the quiz score meaningless.
 
 > **Q:** 12 partitions, 20 consumers in one group. How many consume?
 >
-> - **12** ✓ — *One partition per consumer per group; the extra 8 idle.*
 > - **20** ✗ — *Assumes messages are handed out per-message, like a work queue.
 >   Assignment is per-partition, decided at rebalance.*
+> - **12** ✓ — *One partition per consumer per group; the extra 8 idle.*
 > - **1** ✗ — *Confuses a consumer group with a single-consumer subscription.*
 
 Each wrong option names the mental model that produces it. That is the bar.
+Note the answer sits in the middle slot here — that placement is a per-question
+coin flip, not a default.
